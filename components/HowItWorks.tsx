@@ -1,12 +1,8 @@
 import React from 'react'
+import { howItWorksSteps } from '../lib/content'
 
 export default function HowItWorks(){
-  const steps = [
-    'Tell us what you need delivered',
-    'Share the pickup and destination details',
-    'Contact Jellybiz to confirm availability and pricing',
-    'Arrange the pickup and delivery'
-  ]
+  const steps = howItWorksSteps
 
   return (
     <section id="how">

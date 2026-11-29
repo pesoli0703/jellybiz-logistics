@@ -1,14 +1,6 @@
 import React from 'react'
 import { waLink } from '../lib/site'
-
-const services = [
-  {id: 'motorcycle', title: 'Motorcycle Dispatch', desc: 'Quick motorcycle deliveries for documents and small parcels within Lagos Island.'},
-  {id: 'minivan', title: 'Mini Van Dispatch', desc: 'Larger or multiple items transported safely in our mini van service.'},
-  {id: 'parcel', title: 'Parcel and Package Delivery', desc: 'Reliable parcel pickup and delivery for individuals and businesses.'},
-  {id: 'loads', title: 'Small & Medium Loads', desc: 'Transport solutions for small to medium-sized goods within confirmed areas.'},
-  {id: 'local', title: 'Local Delivery Support', desc: 'Assistance for local pickup and delivery arrangements.'},
-  {id: 'business', title: 'Business Delivery Support', desc: 'Regular dispatch support for online sellers, shops and offices.'}
-]
+import { services } from '../lib/content'
 
 function waLinkFor(serviceTitle: string) {
   return waLink(
