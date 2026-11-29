@@ -67,9 +67,10 @@ Copy `.env.example` to `.env.local` for local work; on Vercel add them under **P
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `AI_PROVIDER` | yes (default `gemini`) | `gemini`, `openai`, `anthropic`, `groq`, `openrouter` or `openai-compatible`. |
-| `GEMINI_API_KEY` (or `AI_API_KEY`) | **yes** | Key for the chosen provider. Gemini keys come from [Google AI Studio](https://aistudio.google.com/apikey). Other providers: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`. |
-| `AI_MODEL` | no | Model override. Default for Gemini is `gemini-2.5-flash`. |
-| `AI_FALLBACK_MODEL` | no | Used once if the pinned Gemini model returns 404 (retired). Default `gemini-flash-latest`. |
+| `GEMINI_API_KEY` (or `AI_API_KEY`) | **yes** | Key for the chosen provider. Gemini keys come from [Google AI Studio](https://aistudio.google.com/apikey); both the new `AQ.…` and older `AIza…` formats work (an `AQ.` key that belongs to Vertex AI express mode is detected and routed automatically). Other providers: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`. |
+| `AI_MODEL` | no | Model override. Default for Gemini is `gemini-3.5-flash-lite` (free tier, fastest; `gemini-2.5-flash` is deprecated and closed to new projects). `gemini-4-hydrogen` is the higher-quality option. |
+| `AI_FALLBACK_MODEL` | no | Used if the pinned Gemini model returns 404 (retired). Default `gemini-3.5-flash-lite`, then Google's rolling alias `gemini-flash-latest`. |
+| `GEMINI_THINKING_LEVEL` | no | Reasoning depth for Gemini 3.x/4.x: `minimal`, `low` (default), `medium`, `high`. |
 | `AI_BASE_URL` | no | Custom endpoint for proxies / self-hosted OpenAI-compatible servers. |
 | `SUPABASE_URL` | for lead storage | Supabase project URL. |
 | `SUPABASE_SERVICE_ROLE_KEY` | for lead storage | A **secret** key (service-role or `sb_secret_…`). Server-only. |

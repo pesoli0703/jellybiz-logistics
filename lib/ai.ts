@@ -26,7 +26,7 @@ const PROVIDERS: Record<string, ProviderSpec> = {
     label: 'Google Gemini',
     format: 'gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-3.5-flash-lite',
     keyEnv: 'GEMINI_API_KEY'
   },
   openai: {
@@ -180,8 +180,48 @@ async function readError(res: Response): Promise<string> {
   }
 }
 
-/** Rolling alias Google keeps pointing at the current Flash model. Used only if the pinned model is retired (404). */
-const GEMINI_FALLBACK_MODEL = process.env.AI_FALLBACK_MODEL || 'gemini-flash-latest'
+/**
+ * Model used once if the configured Gemini model is retired/renamed (404).
+ * Defaults to Google's current recommended low-cost model; `gemini-flash-latest`
+ * is the rolling alias if that one is ever retired too.
+ */
+const GEMINI_FALLBACK_MODEL = process.env.AI_FALLBACK_MODEL || 'gemini-3.5-flash-lite'
+const GEMINI_LAST_RESORT_MODEL = 'gemini-flash-latest'
+
+/**
+ * Google now issues "AQ."-prefixed keys both from AI Studio (Gemini API) and from
+ * Vertex AI "express mode". The two authenticate against different hosts, and
+ * the prefix alone does not say which one a key belongs to. We try the Gemini
+ * API first and, if that host rejects the key, retry on the Vertex express
+ * endpoint — then remember the working host for the life of this instance.
+ */
+const VERTEX_EXPRESS_BASE_URL = (
+  process.env.AI_VERTEX_BASE_URL || 'https://aiplatform.googleapis.com/v1beta1/publishers/google'
+).replace(/\/+$/, '')
+let geminiBaseUrlOverride: string | null = null
+
+function isVertexExpressUrl(baseUrl: string): boolean {
+  return /aiplatform\.googleapis\.com/i.test(baseUrl) || baseUrl === VERTEX_EXPRESS_BASE_URL
+}
+
+function geminiThinkingConfig(model: string): { config?: Record<string, unknown>; reserve: number } {
+  // Gemini 3.x / 4.x: thinking is controlled with thinkingLevel. "low" is the
+  // cheapest level every current model supports; "minimal" is faster still on
+  // the Flash-Lite family. Thinking tokens count against maxOutputTokens, so
+  // reserve room for them.
+  if (/gemini-(3|4)/i.test(model)) {
+    const level = (process.env.GEMINI_THINKING_LEVEL || 'low').trim().toLowerCase()
+    return { config: { thinkingLevel: level }, reserve: 2048 }
+  }
+  // Gemini 2.5 models use a token budget; 0 disables thinking (fastest).
+  const budget = process.env.GEMINI_THINKING_BUDGET
+  if (budget !== undefined && budget !== '') {
+    const n = Number(budget)
+    return { config: { thinkingBudget: n }, reserve: n > 0 ? Math.max(n, 1024) : 0 }
+  }
+  if (/gemini-2\.5-flash/i.test(model)) return { config: { thinkingBudget: 0 }, reserve: 0 }
+  return { reserve: 1024 }
+}
 
 async function callGemini(
   config: AIConfig,
@@ -190,24 +230,22 @@ async function callGemini(
   maxTokens: number,
   temperature: number,
   signal: AbortSignal,
-  model: string = config.model
+  model: string = config.model,
+  baseUrlOverride: string | null = geminiBaseUrlOverride
 ): Promise<string> {
-  const url = `${config.baseUrl}/models/${encodeURIComponent(model)}:generateContent`
+  const baseUrl = baseUrlOverride || config.baseUrl
+  const vertex = isVertexExpressUrl(baseUrl)
+  // Vertex express mode authenticates API keys via the `key` query parameter.
+  const url =
+    `${baseUrl}/models/${encodeURIComponent(model)}:generateContent` +
+    (vertex ? `?key=${encodeURIComponent(config.apiKey)}` : '')
 
-  // Gemini 2.5 Flash models "think" by default and thinking tokens count against
-  // maxOutputTokens. Disable thinking for this short-form support use case; when
-  // thinking stays on (other models / explicit budget) leave extra room for it.
-  const explicitBudget = process.env.GEMINI_THINKING_BUDGET
-  const thinkingOff = /gemini-2\.5-flash/i.test(model) && !explicitBudget
+  const thinking = geminiThinkingConfig(model)
   const generationConfig: Record<string, unknown> = {
     temperature,
-    maxOutputTokens: thinkingOff ? maxTokens : maxTokens + 1024
+    maxOutputTokens: maxTokens + thinking.reserve
   }
-  if (thinkingOff) {
-    generationConfig.thinkingConfig = { thinkingBudget: 0 }
-  } else if (explicitBudget) {
-    generationConfig.thinkingConfig = { thinkingBudget: Number(explicitBudget) }
-  }
+  if (thinking.config) generationConfig.thinkingConfig = thinking.config
 
   const res = await fetch(url, {
     method: 'POST',
@@ -233,13 +271,39 @@ async function callGemini(
   })
 
   if (!res.ok) {
-    // A 404 means the pinned model name has been retired/renamed. Retry once on
-    // Google's rolling alias so the site keeps answering until AI_MODEL is updated.
-    if (res.status === 404 && model !== GEMINI_FALLBACK_MODEL) {
-      console.warn(`[ai] Gemini model "${model}" not found; retrying with "${GEMINI_FALLBACK_MODEL}"`)
-      return callGemini(config, system, messages, maxTokens, temperature, signal, GEMINI_FALLBACK_MODEL)
+    const detail = await readError(res)
+
+    // The Gemini API host rejected the key. If it is one of Google's new "AQ."
+    // keys it may be a Vertex express-mode key: retry once on that endpoint.
+    const authRejected = res.status === 400 || res.status === 401 || res.status === 403
+    if (authRejected && !vertex && config.apiKey.startsWith('AQ.')) {
+      console.warn(`[ai] Gemini API rejected the key (${res.status}); trying the Vertex AI express endpoint`)
+      try {
+        const text = await callGemini(config, system, messages, maxTokens, temperature, signal, model, VERTEX_EXPRESS_BASE_URL)
+        geminiBaseUrlOverride = VERTEX_EXPRESS_BASE_URL
+        console.warn('[ai] Vertex AI express endpoint accepted the key; using it from now on')
+        return text
+      } catch (vertexErr) {
+        throw new AIError(
+          `Gemini error ${res.status}: ${detail} | Vertex express: ${(vertexErr as Error).message}`,
+          'upstream',
+          res.status
+        )
+      }
     }
-    throw new AIError(`Gemini error ${res.status}: ${await readError(res)}`, 'upstream', res.status)
+
+    // 404 means the pinned model name has been retired/renamed. Fall back so the
+    // site keeps answering until AI_MODEL is updated.
+    if (res.status === 404) {
+      const next =
+        model !== GEMINI_FALLBACK_MODEL ? GEMINI_FALLBACK_MODEL : model !== GEMINI_LAST_RESORT_MODEL ? GEMINI_LAST_RESORT_MODEL : null
+      if (next) {
+        console.warn(`[ai] Gemini model "${model}" not found; retrying with "${next}"`)
+        return callGemini(config, system, messages, maxTokens, temperature, signal, next, baseUrlOverride)
+      }
+    }
+
+    throw new AIError(`Gemini error ${res.status}: ${detail}`, 'upstream', res.status)
   }
 
   const data = (await res.json()) as {
