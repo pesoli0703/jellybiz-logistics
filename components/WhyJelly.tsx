@@ -1,14 +1,8 @@
 import React from 'react'
+import { whyJellyItems } from '../lib/content'
 
 export default function WhyJelly(){
-  const items = [
-    'Delivery options for different package sizes',
-    'Affordable, transparent pricing when confirmed',
-    'A convenient WhatsApp booking process',
-    'Support for individuals and business customers',
-    'Local Lagos Island business address',
-    'Direct communication about delivery arrangements'
-  ]
+  const items = whyJellyItems
 
   return (
     <section id="why">

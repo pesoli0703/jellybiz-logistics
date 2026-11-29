@@ -1,14 +1,6 @@
 import Image from 'next/image'
 import { site, waLink } from '../lib/site'
-
-const trustPoints = [
-  'Fast Delivery',
-  'Safe & Reliable',
-  'City & Within Town',
-  'Small & Medium Loads',
-  'Parcels & Packages',
-  '24/7 Support'
-]
+import { trustPoints } from '../lib/content'
 
 export default function Hero() {
   return (
